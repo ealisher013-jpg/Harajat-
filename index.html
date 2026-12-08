@@ -22,7 +22,7 @@
   header{padding:22px 18px 18px;background:var(--bg);text-align:center}
   header .lbl{color:var(--hint);font-size:14px}
   header .big{font-size:38px;font-weight:700;margin:4px 0}
-  header .sub{display:flex;justify-content:center;gap:18px;font-size:14px;color:var(--hint)}
+  header .sub{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--hint)}
   header .sub b{color:var(--tx);font-weight:600}
   h3{margin:20px 18px 8px;font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--hint);font-weight:600}
   .list{margin:0 12px;display:flex;flex-direction:column;gap:10px}
@@ -56,13 +56,22 @@
   .op .x{color:var(--red);font-size:13px;margin-left:12px;cursor:pointer}
   .grp{display:flex;justify-content:space-between;padding:6px 0;font-size:15px}
   .err{color:var(--red);font-size:14px;margin-top:10px;min-height:18px}
+  .daybar{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .daybar span{font-size:15px;font-weight:600}
+  .nav{width:40px;height:34px;border-radius:10px;background:var(--bg2);color:var(--tx);border:0;font-size:20px}
+  .nav:disabled{opacity:.3}
+  .arch{display:inline-block;margin-top:12px;color:var(--link);font-size:14px;cursor:pointer}
+  .old{background:#ff9f0a;color:#000;border-radius:8px;padding:2px 8px;font-size:12px;margin-left:6px}
+  .dayrow{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--bg2);cursor:pointer}
 </style>
 </head>
 <body>
 <header>
-  <div class="lbl">Jami qoldiq</div>
+  <div class="daybar"><button class="nav" onclick="shift(-1)">‹</button><span id="dayname">Bugun</span><button class="nav" id="next" onclick="shift(1)">›</button></div>
+  <div class="lbl" id="lbl">Bugungi qoldiq</div>
   <div class="big" id="total">0$</div>
-  <div class="sub"><span>Olingan <b id="tin">0$</b></span><span>Ishlatilgan <b id="tout">0$</b></span></div>
+  <div class="sub"><span>Kechadan <b id="tcar">0$</b></span><span>Olingan <b id="tin">0$</b></span><span>Ishlatilgan <b id="tout">0$</b></span></div>
+  <span class="arch" onclick="openArchive()">🗂 Arxiv (o'tgan kunlar)</span>
 </header>
 
 <h3>Hisoblar</h3>
@@ -84,6 +93,28 @@ if (tg) { tg.ready(); tg.expand(); }
 
 let ops = [];
 const CHUNK = 3900;
+const pad=n=>String(n).padStart(2,'0');
+const dkey=t=>{const x=new Date(t);return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate())};
+const today=()=>dkey(Date.now());
+let day=today();
+const opDay=o=>o.d||dkey(o.t);
+const dayOps=()=>ops.filter(o=>opDay(o)===day);
+const OY=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
+function dayName(k){
+  const [y,m,d]=k.split('-').map(Number);
+  const t=today(), yd=dkey(Date.now()-864e5);
+  const base=d+'-'+OY[m-1]+(y!==new Date().getFullYear()?' '+y:'');
+  return k===t?'Bugun, '+base:k===yd?'Kecha, '+base:base;
+}
+function shift(n){
+  const [y,m,d]=day.split('-').map(Number);
+  const k=dkey(new Date(y,m-1,d+n));
+  if(k>today()) return;
+  day=k; render();
+}
+function stamp(){
+  return day===today()?new Date().toISOString():new Date(day+'T12:00:00').toISOString();
+}
 
 function csGet(keys){return new Promise(r=>tg.CloudStorage.getItems(keys,(e,v)=>r(e?{}:v)))}
 function csSet(k,v){return new Promise(r=>tg.CloudStorage.setItem(k,v,()=>r()))}
@@ -112,29 +143,39 @@ async function save(){
 
 const fmt=x=>(Math.round(x*100)/100).toLocaleString('ru-RU').replace(/,/g,'.')+'$';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function cats(){
+function cats(k=day){
   const m={};
   for(const o of ops){
-    m[o.c] ??= {in:0,out:0};
-    m[o.c][o.k]+=o.a;
+    const d=opDay(o); if(d>k) continue;
+    m[o.c] ??= {car:0,in:0,out:0};
+    if(d<k) m[o.c].car += o.k==='in'?o.a:-o.a;
+    else m[o.c][o.k]+=o.a;
   }
+  for(const c in m){ const v=m[c]; v.car=Math.round(v.car*100)/100; v.left=v.car+v.in-v.out;
+    if(!v.in&&!v.out&&Math.abs(v.car)<0.005) delete m[c]; }
   return m;
 }
+const sgn=x=>(x<0?'−':'')+fmt(Math.abs(x));
 function render(){
-  const m=cats(); let ti=0,to=0;
-  const names=Object.keys(m).filter(c=>m[c].in>0||m[c].out>0);
+  const m=cats(); let ti=0,to=0,tc=0;
+  const names=Object.keys(m);
   let h='';
   for(const c of names){
-    const {in:i,out:o}=m[c]; ti+=i; to+=o; const left=i-o;
-    const pct=i?Math.min(100,o/i*100):100;
+    const {car,in:i,out:o,left}=m[c]; ti+=i; to+=o; tc+=car;
+    const base=Math.max(0,car)+i; const pct=base?Math.min(100,o/base*100):(left<0?100:0);
     h+=`<div class="card" onclick="openCat('${esc(c).replace(/'/g,"\\'")}')">
-      <div class="row"><span class="name">${esc(c)}</span><span class="left ${left<0?'neg':''}">${fmt(left)}</span></div>
+      <div class="row"><span class="name">${esc(c)}</span><span class="left ${left<0?'neg':''}">${sgn(left)}</span></div>
       <div class="bar"><i class="${left<0?'over':''}" style="width:${pct}%"></i></div>
-      <div class="meta">Olingan ${fmt(i)} · Ishlatilgan ${fmt(o)}</div></div>`;
+      <div class="meta">Kechadan <span class="${car<0?'neg':''}">${sgn(car)}</span> · Olingan ${fmt(i)} · Ishlatilgan ${fmt(o)}</div></div>`;
   }
-  document.getElementById('cats').innerHTML = h || `<div class="empty">Hali yozuv yo'q.<br>Pastdagi <b>＋ Pul oldim</b> tugmasini bosing.</div>`;
-  const tot=ti-to;
-  const T=document.getElementById('total'); T.textContent=fmt(tot); T.className='big'+(tot<0?' neg':'');
+  document.getElementById('cats').innerHTML = h || `<div class="empty">${day===today()?"Bugun hali yozuv yo'q.<br>Pastdagi <b>＋ Pul oldim</b> tugmasini bosing.":"Bu kunda yozuv yo'q."}</div>`;
+  const isT=day===today();
+  document.getElementById('dayname').textContent=dayName(day);
+  document.getElementById('lbl').innerHTML=isT?'Bugungi qoldiq':'Shu kungi qoldiq <span class="old">arxiv</span>';
+  document.getElementById('next').disabled=isT;
+  const tot=tc+ti-to;
+  const C=document.getElementById('tcar'); C.textContent=sgn(tc); C.className=tc<0?'neg':'';
+  const T=document.getElementById('total'); T.textContent=sgn(tot); T.className='big'+(tot<0?' neg':'');
   document.getElementById('tin').textContent=fmt(ti);
   document.getElementById('tout').textContent=fmt(to);
 }
@@ -164,20 +205,20 @@ function openIn(){
       oninput="if(this.value){pick=null;document.querySelectorAll('#cc .chip').forEach(x=>x.classList.remove('on'))}">
     <div class="err" id="err"></div>
     <button class="btn" onclick="addIn()">Saqlash</button>`);
-  setTimeout(()=>document.getElementById('amt').focus(),150);
+  setTimeout(()=>{const e=document.getElementById('amt'); if(e) e.focus()},150);
 }
 async function addIn(){
   const a=parseFloat((document.getElementById('amt').value||'').replace(',','.'));
   const c=(document.getElementById('newcat').value.trim().toLowerCase())||pick;
   if(!(a>0)) return err('Summani kiriting');
   if(!c) return err('Hisobni tanlang yoki yozing');
-  ops.push({id:Date.now(),k:'in',c,i:'',a,t:new Date().toISOString()});
+  ops.push({id:Date.now(),k:'in',c,i:'',a,t:stamp(),d:day});
   closeSheet(); render(); haptic('success'); await save();
 }
 
 function openOut(){
   pick=null;
-  const m=cats(), list=Object.keys(m).filter(c=>m[c].in>0);
+  const m=cats(), list=Object.keys(m);
   if(!list.length){ show(`<span class="close" onclick="closeSheet()">Yopish</span><h2>Pul ishladim</h2><div class="empty">Avval <b>Pul oldim</b> orqali hisob qo'shing.</div>`); return; }
   show(`<span class="close" onclick="closeSheet()">Yopish</span><h2>Pul ishladim</h2>
     <label>Qaysi puldan</label>${chips(list,'cc')}
@@ -192,31 +233,43 @@ async function addOut(){
   const it=document.getElementById('item').value.trim().toLowerCase();
   if(!pick) return err('Qaysi puldan ekanini tanlang');
   if(!(a>0)) return err('Summani kiriting');
-  ops.push({id:Date.now(),k:'out',c:pick,i:it||pick,a,t:new Date().toISOString()});
+  ops.push({id:Date.now(),k:'out',c:pick,i:it||pick,a,t:stamp(),d:day});
   closeSheet(); render(); haptic('success'); await save();
 }
 function err(t){document.getElementById('err').textContent=t; haptic('error');}
 
 function openCat(c){
   const m=cats()[c]; if(!m) return closeSheet();
-  const left=m.in-m.out;
-  const g={}; ops.filter(o=>o.c===c&&o.k==='out').forEach(o=>g[o.i]=(g[o.i]||0)+o.a);
+  const left=m.left;
+  const g={}; dayOps().filter(o=>o.c===c&&o.k==='out').forEach(o=>g[o.i]=(g[o.i]||0)+o.a);
   const grp=Object.entries(g).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="grp"><span>− ${esc(k)}</span><b>${fmt(v)}</b></div>`).join('');
-  const hist=ops.filter(o=>o.c===c).slice().reverse().map(o=>{
+  const hist=dayOps().filter(o=>o.c===c).slice().reverse().map(o=>{
     const d=new Date(o.t); const ds=d.toLocaleDateString('ru-RU')+' '+d.toTimeString().slice(0,5);
     return `<div class="op"><div><div>${o.k==='in'?'＋ Olindi':'− '+esc(o.i)}</div><div class="d">${ds}</div></div>
       <div><b class="${o.k==='in'?'pos':'neg'}">${o.k==='in'?'+':'−'}${fmt(o.a)}</b><span class="x" onclick="del(${o.id},'${esc(c).replace(/'/g,"\\'")}')">o'chirish</span></div></div>`;
   }).join('');
   show(`<span class="close" onclick="closeSheet()">Yopish</span><h2 style="text-transform:capitalize">${esc(c)}</h2>
-    <div class="grp"><span>Olingan</span><b>${fmt(m.in)}</b></div>
+    <div class="grp"><span>Kechadan qolgan</span><b class="${m.car<0?'neg':''}">${sgn(m.car)}</b></div>
+    <div class="grp"><span>${day===today()?'Bugun':'Shu kuni'} olingan</span><b>+${fmt(m.in)}</b></div>
     ${grp}
-    <div class="grp" style="border-top:1px solid var(--bg2);margin-top:6px;padding-top:10px"><span>Qoldi</span><b class="${left<0?'neg':'pos'}">${fmt(left)}</b></div>
-    <h3 style="margin:22px 0 4px">Tarix</h3>${hist}`);
+    <div class="grp" style="border-top:1px solid var(--bg2);margin-top:6px;padding-top:10px"><span>Qoldi</span><b class="${left<0?'neg':'pos'}">${sgn(left)}</b></div>
+    <h3 style="margin:22px 0 4px">Tarix</h3>${hist||'<div class="meta" style="padding:8px 0">Shu kunda yozuv yo\'q</div>'}`);
 }
 function del(id,c){
   const go=async()=>{ops=ops.filter(o=>o.id!==id); render(); openCat(c); await save();};
   if(tg && tg.showConfirm && inTg) tg.showConfirm("Shu yozuvni o'chiraymi?",ok=>{if(ok)go()});
   else if(confirm("Shu yozuvni o'chiraymi?")) go();
+}
+
+function openArchive(){
+  const days={};
+  for(const o of ops){const k=opDay(o); days[k] ??= {in:0,out:0}; days[k][o.k]+=o.a;}
+  const keys=Object.keys(days).sort().reverse();
+  const rows=keys.map(k=>{const v=days[k],cm=cats(k);let l=0;for(const c in cm)l+=cm[c].left;
+    return `<div class="dayrow" onclick="day='${k}';closeSheet();render()"><div><div>${dayName(k)}</div>
+      <div class="d" style="font-size:12px;color:var(--hint)">Olingan ${fmt(v.in)} · Ishlatilgan ${fmt(v.out)}</div></div>
+      <div style="text-align:right"><b class="${l<0?'neg':'pos'}">${sgn(l)}</b><div style="font-size:11px;color:var(--hint)">kun oxirida</div></div></div>`}).join('');
+  show(`<span class="close" onclick="closeSheet()">Yopish</span><h2>Arxiv</h2>${rows||'<div class="empty">Hali yozuv yo\'q.</div>'}`);
 }
 
 load();
