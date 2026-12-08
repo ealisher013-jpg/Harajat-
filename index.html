@@ -218,10 +218,11 @@ async function addIn(){
 
 function openOut(){
   pick=null;
-  const m=cats(), list=Object.keys(m);
-  if(!list.length){ show(`<span class="close" onclick="closeSheet()">Yopish</span><h2>Pul ishladim</h2><div class="empty">Avval <b>Pul oldim</b> orqali hisob qo'shing.</div>`); return; }
+  const list=[...new Set([...Object.keys(cats()),...ops.map(o=>o.c)])];
   show(`<span class="close" onclick="closeSheet()">Yopish</span><h2>Pul ishladim</h2>
-    <label>Qaysi puldan</label>${chips(list,'cc')}
+    <label>Qaysi puldan</label>${list.length?chips(list,'cc'):''}
+    <input id="newcat" placeholder="${list.length?'yoki yangi: ':''}masalan kargo" style="margin-top:8px"
+      oninput="if(this.value){pick=null;document.querySelectorAll('#cc .chip').forEach(x=>x.classList.remove('on'))}">
     <label>Summa ($)</label><input id="amt" type="number" inputmode="decimal" placeholder="30">
     <label>Nimaga ishlatildi</label><input id="item" placeholder="masalan mayiz">
     <div class="err" id="err"></div>
@@ -231,9 +232,10 @@ function openOut(){
 async function addOut(){
   const a=parseFloat((document.getElementById('amt').value||'').replace(',','.'));
   const it=document.getElementById('item').value.trim().toLowerCase();
-  if(!pick) return err('Qaysi puldan ekanini tanlang');
+  const c=(document.getElementById('newcat').value.trim().toLowerCase())||pick;
+  if(!c) return err('Qaysi puldan ekanini tanlang yoki yozing');
   if(!(a>0)) return err('Summani kiriting');
-  ops.push({id:Date.now(),k:'out',c:pick,i:it||pick,a,t:stamp(),d:day});
+  ops.push({id:Date.now(),k:'out',c,i:it||c,a,t:stamp(),d:day});
   closeSheet(); render(); haptic('success'); await save();
 }
 function err(t){document.getElementById('err').textContent=t; haptic('error');}
