@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Harajat</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root{
+    --bg:var(--tg-theme-bg-color,#17212b);
+    --bg2:var(--tg-theme-secondary-bg-color,#0e1621);
+    --tx:var(--tg-theme-text-color,#f5f5f5);
+    --hint:var(--tg-theme-hint-color,#8a9aa9);
+    --link:var(--tg-theme-link-color,#5eb5f7);
+    --btn:var(--tg-theme-button-color,#2ea6ff);
+    --btntx:var(--tg-theme-button-text-color,#fff);
+    --card:var(--tg-theme-section-bg-color,#1f2c3a);
+    --green:#34c759; --red:#ff453a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:-apple-system,system-ui,Roboto,sans-serif;background:var(--bg2);color:var(--tx);padding-bottom:110px}
+  header{padding:22px 18px 18px;background:var(--bg);text-align:center}
+  header .lbl{color:var(--hint);font-size:14px}
+  header .big{font-size:38px;font-weight:700;margin:4px 0}
+  header .sub{display:flex;justify-content:center;gap:18px;font-size:14px;color:var(--hint)}
+  header .sub b{color:var(--tx);font-weight:600}
+  h3{margin:20px 18px 8px;font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--hint);font-weight:600}
+  .list{margin:0 12px;display:flex;flex-direction:column;gap:10px}
+  .card{background:var(--card);border-radius:14px;padding:14px 16px;cursor:pointer}
+  .row{display:flex;justify-content:space-between;align-items:center}
+  .name{font-size:17px;font-weight:600;text-transform:capitalize}
+  .left{font-size:18px;font-weight:700}
+  .neg{color:var(--red)} .pos{color:var(--green)}
+  .bar{height:6px;background:var(--bg2);border-radius:3px;margin:10px 0 6px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--btn);border-radius:3px}
+  .bar i.over{background:var(--red)}
+  .meta{font-size:13px;color:var(--hint)}
+  .empty{text-align:center;color:var(--hint);padding:40px 20px;line-height:1.5}
+  .actions{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:var(--bg)}
+  .actions button,.btn{flex:1;border:0;border-radius:12px;padding:15px;font-size:16px;font-weight:600;color:var(--btntx);background:var(--btn)}
+  .actions button.out{background:var(--red)}
+  .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:flex-end;z-index:10}
+  .sheet-bg.show{display:flex}
+  .sheet{background:var(--bg);width:100%;border-radius:18px 18px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));max-height:88vh;overflow:auto}
+  .sheet h2{margin:0 0 16px;font-size:20px}
+  label{display:block;font-size:13px;color:var(--hint);margin:12px 0 6px}
+  input{width:100%;padding:14px;font-size:17px;border-radius:12px;border:1px solid transparent;background:var(--bg2);color:var(--tx);outline:none}
+  input:focus{border-color:var(--btn)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{padding:9px 14px;border-radius:20px;background:var(--bg2);font-size:15px;cursor:pointer;text-transform:capitalize}
+  .chip.on{background:var(--btn);color:var(--btntx)}
+  .sheet .btn{display:block;width:100%;margin-top:20px}
+  .close{float:right;color:var(--link);font-size:16px;cursor:pointer}
+  .op{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid var(--bg2)}
+  .op .d{font-size:12px;color:var(--hint)}
+  .op .x{color:var(--red);font-size:13px;margin-left:12px;cursor:pointer}
+  .grp{display:flex;justify-content:space-between;padding:6px 0;font-size:15px}
+  .err{color:var(--red);font-size:14px;margin-top:10px;min-height:18px}
+</style>
+</head>
+<body>
+<header>
+  <div class="lbl">Jami qoldiq</div>
+  <div class="big" id="total">0$</div>
+  <div class="sub"><span>Olingan <b id="tin">0$</b></span><span>Ishlatilgan <b id="tout">0$</b></span></div>
+</header>
+
+<h3>Hisoblar</h3>
+<div class="list" id="cats"></div>
+
+<div class="actions">
+  <button onclick="openIn()">＋ Pul oldim</button>
+  <button class="out" onclick="openOut()">－ Pul ishladim</button>
+</div>
+
+<div class="sheet-bg" id="sheetBg" onclick="if(event.target===this)closeSheet()">
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<script>
+const tg = window.Telegram && Telegram.WebApp;
+const inTg = !!(tg && tg.initData);
+if (tg) { tg.ready(); tg.expand(); }
+
+let ops = [];
+const CHUNK = 3900;
+
+function csGet(keys){return new Promise(r=>tg.CloudStorage.getItems(keys,(e,v)=>r(e?{}:v)))}
+function csSet(k,v){return new Promise(r=>tg.CloudStorage.setItem(k,v,()=>r()))}
+async function load(){
+  try{
+    if(inTg && tg.CloudStorage){
+      const n = parseInt((await csGet(['n'])).n||'0');
+      if(n){
+        const keys=[...Array(n).keys()].map(i=>'d'+i);
+        const v=await csGet(keys);
+        ops=JSON.parse(keys.map(k=>v[k]||'').join('')||'[]');
+      }
+    }else{ ops=JSON.parse(localStorage.getItem('ops')||'[]'); }
+  }catch(e){ ops=[]; }
+  render();
+}
+async function save(){
+  const s=JSON.stringify(ops);
+  if(inTg && tg.CloudStorage){
+    const parts=[]; for(let i=0;i<s.length;i+=CHUNK) parts.push(s.slice(i,i+CHUNK));
+    if(!parts.length) parts.push('[]');
+    for(let i=0;i<parts.length;i++) await csSet('d'+i,parts[i]);
+    await csSet('n',String(parts.length));
+  }else{ try{localStorage.setItem('ops',s)}catch(e){} }
+}
+
+const fmt=x=>(Math.round(x*100)/100).toLocaleString('ru-RU').replace(/,/g,'.')+'$';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function cats(){
+  const m={};
+  for(const o of ops){
+    m[o.c] ??= {in:0,out:0};
+    m[o.c][o.k]+=o.a;
+  }
+  return m;
+}
+function render(){
+  const m=cats(); let ti=0,to=0;
+  const names=Object.keys(m).filter(c=>m[c].in>0||m[c].out>0);
+  let h='';
+  for(const c of names){
+    const {in:i,out:o}=m[c]; ti+=i; to+=o; const left=i-o;
+    const pct=i?Math.min(100,o/i*100):100;
+    h+=`<div class="card" onclick="openCat('${esc(c).replace(/'/g,"\\'")}')">
+      <div class="row"><span class="name">${esc(c)}</span><span class="left ${left<0?'neg':''}">${fmt(left)}</span></div>
+      <div class="bar"><i class="${left<0?'over':''}" style="width:${pct}%"></i></div>
+      <div class="meta">Olingan ${fmt(i)} · Ishlatilgan ${fmt(o)}</div></div>`;
+  }
+  document.getElementById('cats').innerHTML = h || `<div class="empty">Hali yozuv yo'q.<br>Pastdagi <b>＋ Pul oldim</b> tugmasini bosing.</div>`;
+  const tot=ti-to;
+  const T=document.getElementById('total'); T.textContent=fmt(tot); T.className='big'+(tot<0?' neg':'');
+  document.getElementById('tin').textContent=fmt(ti);
+  document.getElementById('tout').textContent=fmt(to);
+}
+
+const sheet=document.getElementById('sheet'), bg=document.getElementById('sheetBg');
+function show(html){sheet.innerHTML=html;bg.classList.add('show');}
+function closeSheet(){bg.classList.remove('show');}
+function haptic(t){try{tg.HapticFeedback.notificationOccurred(t)}catch(e){}}
+let pick=null;
+function chips(list,id){
+  return `<div class="chips" id="${id}">`+list.map(c=>`<span class="chip" onclick="choose(this,'${id}')">${esc(c)}</span>`).join('')+`</div>`;
+}
+function choose(el,id){
+  document.querySelectorAll('#'+id+' .chip').forEach(x=>x.classList.remove('on'));
+  el.classList.add('on'); pick=el.textContent;
+  const inp=document.getElementById('newcat'); if(inp) inp.value='';
+}
+
+function openIn(){
+  pick=null;
+  const list=Object.keys(cats());
+  show(`<span class="close" onclick="closeSheet()">Yopish</span><h2>Pul oldim</h2>
+    <label>Summa ($)</label><input id="amt" type="number" inputmode="decimal" placeholder="200">
+    <label>Nima uchun berildi (hisob)</label>
+    ${list.length?chips(list,'cc'):''}
+    <input id="newcat" placeholder="${list.length?'yoki yangi: ':''}masalan textil" style="margin-top:8px"
+      oninput="if(this.value){pick=null;document.querySelectorAll('#cc .chip').forEach(x=>x.classList.remove('on'))}">
+    <div class="err" id="err"></div>
+    <button class="btn" onclick="addIn()">Saqlash</button>`);
+  setTimeout(()=>document.getElementById('amt').focus(),150);
+}
+async function addIn(){
+  const a=parseFloat((document.getElementById('amt').value||'').replace(',','.'));
+  const c=(document.getElementById('newcat').value.trim().toLowerCase())||pick;
+  if(!(a>0)) return err('Summani kiriting');
+  if(!c) return err('Hisobni tanlang yoki yozing');
+  ops.push({id:Date.now(),k:'in',c,i:'',a,t:new Date().toISOString()});
+  closeSheet(); render(); haptic('success'); await save();
+}
+
+function openOut(){
+  pick=null;
+  const m=cats(), list=Object.keys(m).filter(c=>m[c].in>0);
+  if(!list.length){ show(`<span class="close" onclick="closeSheet()">Yopish</span><h2>Pul ishladim</h2><div class="empty">Avval <b>Pul oldim</b> orqali hisob qo'shing.</div>`); return; }
+  show(`<span class="close" onclick="closeSheet()">Yopish</span><h2>Pul ishladim</h2>
+    <label>Qaysi puldan</label>${chips(list,'cc')}
+    <label>Summa ($)</label><input id="amt" type="number" inputmode="decimal" placeholder="30">
+    <label>Nimaga ishlatildi</label><input id="item" placeholder="masalan mayiz">
+    <div class="err" id="err"></div>
+    <button class="btn" style="background:var(--red)" onclick="addOut()">Saqlash</button>`);
+  if(list.length===1) choose(document.querySelector('#cc .chip'),'cc');
+}
+async function addOut(){
+  const a=parseFloat((document.getElementById('amt').value||'').replace(',','.'));
+  const it=document.getElementById('item').value.trim().toLowerCase();
+  if(!pick) return err('Qaysi puldan ekanini tanlang');
+  if(!(a>0)) return err('Summani kiriting');
+  ops.push({id:Date.now(),k:'out',c:pick,i:it||pick,a,t:new Date().toISOString()});
+  closeSheet(); render(); haptic('success'); await save();
+}
+function err(t){document.getElementById('err').textContent=t; haptic('error');}
+
+function openCat(c){
+  const m=cats()[c]; if(!m) return closeSheet();
+  const left=m.in-m.out;
+  const g={}; ops.filter(o=>o.c===c&&o.k==='out').forEach(o=>g[o.i]=(g[o.i]||0)+o.a);
+  const grp=Object.entries(g).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="grp"><span>− ${esc(k)}</span><b>${fmt(v)}</b></div>`).join('');
+  const hist=ops.filter(o=>o.c===c).slice().reverse().map(o=>{
+    const d=new Date(o.t); const ds=d.toLocaleDateString('ru-RU')+' '+d.toTimeString().slice(0,5);
+    return `<div class="op"><div><div>${o.k==='in'?'＋ Olindi':'− '+esc(o.i)}</div><div class="d">${ds}</div></div>
+      <div><b class="${o.k==='in'?'pos':'neg'}">${o.k==='in'?'+':'−'}${fmt(o.a)}</b><span class="x" onclick="del(${o.id},'${esc(c).replace(/'/g,"\\'")}')">o'chirish</span></div></div>`;
+  }).join('');
+  show(`<span class="close" onclick="closeSheet()">Yopish</span><h2 style="text-transform:capitalize">${esc(c)}</h2>
+    <div class="grp"><span>Olingan</span><b>${fmt(m.in)}</b></div>
+    ${grp}
+    <div class="grp" style="border-top:1px solid var(--bg2);margin-top:6px;padding-top:10px"><span>Qoldi</span><b class="${left<0?'neg':'pos'}">${fmt(left)}</b></div>
+    <h3 style="margin:22px 0 4px">Tarix</h3>${hist}`);
+}
+function del(id,c){
+  const go=async()=>{ops=ops.filter(o=>o.id!==id); render(); openCat(c); await save();};
+  if(tg && tg.showConfirm && inTg) tg.showConfirm("Shu yozuvni o'chiraymi?",ok=>{if(ok)go()});
+  else if(confirm("Shu yozuvni o'chiraymi?")) go();
+}
+
+load();
+</script>
+</body>
+</html>
